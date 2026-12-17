@@ -1,0 +1,9 @@
+{
+  "name": "difc_questions_phase2",
+  "description": "DIFC Agentic Legal RAG Challenge Phase 2 benchmark: questions_phase2.json (id/question/answer_type, no gold answers). Reference-free evaluation: abstention, groundedness/hallucination proxy, citations, answer-type shape and latency.",
+  "questions_path": "questions_phase2.json",
+  "expected_questions": 900,
+  "base_url": "http://localhost:8000",
+  "timeout_sec": 120,
+  "groundedness_threshold": 0.5
+}
