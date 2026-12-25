@@ -33,3 +33,14 @@ class TestRetriever(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestRetrieverEdgeCases(unittest.TestCase):
+    def test_negative_top_k_and_empty_query_return_no_hits(self):
+        retriever = InMemoryRetriever(SYNTHETIC_CORPUS)
+        self.assertEqual(retriever.search_bm25("Raft", top_k=-1), [])
+        self.assertEqual(retriever.search_dense("Raft", top_k=-1), [])
+        self.assertEqual(retriever.search_hybrid("Raft", top_k=-1), [])
+        self.assertEqual(retriever.search_rerank("Raft", top_k=-1), [])
+        self.assertEqual(retriever.search_dense("", top_k=3), [])
+        self.assertEqual(retriever.search_hybrid("", top_k=3), [])

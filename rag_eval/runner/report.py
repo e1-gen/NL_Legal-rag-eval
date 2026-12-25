@@ -24,7 +24,7 @@ def generate_ablation_markdown_table(results: dict[str, PipelineRunResult]) -> s
         "| " + " | ".join(["---"] * len(headers)) + " |",
     ]
 
-    for name, res in results.items():
+    for res in results.values():
         m = res.metrics
         row = [
             res.pipeline_name,
@@ -92,7 +92,5 @@ def generate_diff_markdown(
         b_val = float(base_dict.get(key, 0.0))
         c_val = float(cand_dict.get(key, 0.0))
         lines.append(_format_diff_row(label, key, b_val, c_val))
-
-    return "\n".join(lines)
 
     return "\n".join(lines)

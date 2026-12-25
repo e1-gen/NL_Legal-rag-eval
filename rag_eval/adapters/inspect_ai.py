@@ -17,7 +17,9 @@ from typing import Iterable, Mapping, Sequence
 def inspect_sample(case_id, input, target=None, steps: Sequence[Mapping] = (),
                    metadata: Mapping | None = None) -> dict:
     """One Inspect dataset row: `input` is what the model sees, `target` the expected labels, `metadata.steps` the trace."""
-    row = {"id": str(case_id), "input": input, "metadata": {"steps": [dict(step) for step in steps], **dict(metadata or {})}}
+    merged_metadata = dict(metadata or {})
+    merged_metadata["steps"] = [dict(step) for step in steps]
+    row = {"id": str(case_id), "input": input, "metadata": merged_metadata}
     if target is not None:
         row["target"] = target
     return row

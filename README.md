@@ -23,7 +23,7 @@ A modular Python framework for benchmarking RAG pipelines, measuring retrieval f
             │                     │                     │
             └─────────────────────┬─────────────────────┘
                                   ▼
-                       Reranker & Context Slicer
+                       Reranker
                                   │
             ┌─────────────────────┴─────────────────────┐
             ▼                                           ▼
@@ -59,7 +59,7 @@ A modular Python framework for benchmarking RAG pipelines, measuring retrieval f
 6. **Multi-Run Stability (`rag_eval.metrics.stability`)**
    - `Pass@k` vs `Pass^k` (Adobe methodology) and the gap `Pass@k − Pass^k` over repeated runs of the same cases.
    - `planner_drift`: did the planner repeat its search queries — count, wording, acts and articles (pairwise Jaccard).
-   - `autopsy`: the first broken pipeline stage of a failed case (`timeout`, `plan`, `retrieval`, `synthesis`, `grounding`).
+   - `autopsy`: the first broken pipeline stage of a failed case (`timeout`, `plan`, `retrieval`, `refusal`, `synthesis`, `grounding`).
 7. **Inspect AI Export (`rag_eval.adapters.inspect_ai`)**
    - A JSONL dataset with the trajectory in `metadata.steps`; no dependency on `inspect_ai` and no metric copied.
 8. **Zero-Dependency Built-in Demo**:
@@ -97,6 +97,8 @@ Output:
 | Hybrid + Rerank | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 | 0.323 | 1.000 | 0.3 |
 ```
 
+(Latencies are wall-clock timings and vary per machine.)
+
 ### Compare Candidate vs Baseline
 
 ```bash
@@ -109,16 +111,21 @@ rag-eval compare --baseline prod_run.json --candidate candidate_run.json --markd
 rag-eval check-gate --results benchmark_results.json --thresholds "recall@5>=0.80,mrr>=0.70"
 ```
 
+`check-gate` and `compare` accept flat metric JSON, a single pipeline result (`{"metrics": ...}`),
+or the multi-pipeline JSON written by `demo --output` (all pipelines are checked/compared).
+
 ---
 
 ## DIFC Benchmark (`questions_phase2.json`)
 
 `rag_eval.adapters.difc` is the HTTP seam to the DIFC API (`POST /api/ask`; base URL from `--url` or the `RAG_API_URL` environment variable, default `http://localhost:8000`), and
-`rag_eval.adapters.difc_bench` evaluates the 900-question Phase 2 benchmark
-(`benchmarks/difc_questions_phase2.json`) without gold answers: refusal/abstention, groundedness of the
+`rag_eval.adapters.difc_bench` evaluates the 900-question Phase 2 benchmark configured by
+`benchmarks/difc_questions_phase2.json` without gold answers: refusal/abstention, groundedness of the
 answer in returned quotes (hallucination proxy), citation coverage/validity against retrieved pages,
-answer-type shape and latency p50/p95. A blocked live API is recorded as `status: blocked` with the error
-summary instead of being hidden.
+answer-type shape and latency p50/p95. The config expects a `benchmarks/questions_phase2.json` file
+(`id`/`question`/`answer_type`, 900 questions) that is not bundled in this repository — pass it via
+`--questions /path/to/questions_phase2.json` or place it next to the config. A blocked live API is
+recorded as `status: blocked` with the error summary instead of being hidden.
 
 ```bash
 # health + one live question

@@ -60,14 +60,32 @@ def _required_str(raw: Mapping[str, Any], key: str) -> str:
     return value.strip()
 
 
-def _number(raw: Mapping[str, Any], key: str, default: float, *, upper: float | None = None) -> float:
+def _number(
+    raw: Mapping[str, Any],
+    key: str,
+    default: float,
+    *,
+    upper: float | None = None,
+    allow_zero: bool = False,
+) -> float:
     value = raw.get(key, default)
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise ValueError(f"config field '{key}' must be a number")
     number = float(value)
-    if number <= 0 or (upper is not None and number > upper):
+    if not math.isfinite(number):
+        raise ValueError(f"config field '{key}' must be finite")
+    if (number < 0 if allow_zero else number <= 0) or (upper is not None and number > upper):
         raise ValueError(f"config field '{key}' is out of range")
     return number
+
+
+def _config_base_url(raw: Mapping[str, Any]) -> str:
+    base_url = raw.get("base_url")
+    if base_url in (None, ""):
+        base_url = DEFAULT_BASE_URL
+    if not isinstance(base_url, str) or not base_url.strip():
+        raise ValueError("config field 'base_url' must be a non-empty string")
+    return base_url.strip().rstrip("/")
 
 
 def load_config(path: str | Path) -> DifcBenchmarkConfig:
@@ -85,9 +103,9 @@ def load_config(path: str | Path) -> DifcBenchmarkConfig:
     return DifcBenchmarkConfig(
         name=_required_str(raw, "name"),
         questions_path=questions,
-        base_url=str(raw.get("base_url") or DEFAULT_BASE_URL).rstrip("/"),
+        base_url=_config_base_url(raw),
         timeout_sec=_number(raw, "timeout_sec", 120.0),
-        groundedness_threshold=_number(raw, "groundedness_threshold", 0.5, upper=1.0),
+        groundedness_threshold=_number(raw, "groundedness_threshold", 0.5, upper=1.0, allow_zero=True),
         expected_questions=expected,
         description=str(raw.get("description") or ""),
     )

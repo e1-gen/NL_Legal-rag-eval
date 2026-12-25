@@ -3,10 +3,12 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import sys
 from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
 
 from rag_eval.adapters import difc_bench
 from rag_eval.adapters.difc import DEFAULT_BASE_URL, DifcClient, check_health, run_smoke
@@ -37,12 +39,57 @@ def cmd_demo(args: argparse.Namespace) -> int:
     print()
 
     if args.output:
-        out_path = Path(args.output)
         data = {name: res.to_dict() for name, res in results.items()}
-        out_path.write_text(json.dumps(data, indent=2), encoding="utf-8")
-        print(f"Ablation results saved to: {out_path}")
+        _write_json(args.output, data)
+        print(f"Ablation results saved to: {args.output}")
 
     return 0
+
+
+def _metric_runs(data: Any) -> dict[str, tuple[str, dict[str, Any]]]:
+    """Map run key -> (label, metrics dict) for flat, single-pipeline, or demo multi-pipeline JSON."""
+    if not isinstance(data, dict):
+        raise ValueError("results JSON must be an object")
+    metrics = data.get("metrics")
+    if isinstance(metrics, dict):
+        return {"run": (str(data.get("pipeline_name") or "run"), metrics)}
+    if data and all(isinstance(value, dict) and isinstance(value.get("metrics"), dict) for value in data.values()):
+        return {
+            str(key): (str(value.get("pipeline_name") or key), value["metrics"])
+            for key, value in data.items()
+        }
+    return {"run": ("run", data)}
+
+
+def _read_metric_runs(path: Path) -> dict[str, tuple[str, dict[str, Any]]]:
+    return _metric_runs(json.loads(path.read_text(encoding="utf-8")))
+
+
+def _diff_sections(
+    base_stem: str,
+    base_runs: dict[str, tuple[str, dict[str, Any]]],
+    cand_stem: str,
+    cand_runs: dict[str, tuple[str, dict[str, Any]]],
+) -> list[str]:
+    common = [key for key in base_runs if key in cand_runs]
+    if not common:
+        return []
+    multi = not (len(base_runs) == 1 and len(cand_runs) == 1 and common == ["run"])
+    sections = []
+    for key in common:
+        base_label, base_metrics = base_runs[key]
+        cand_label, cand_metrics = cand_runs[key]
+        baseline_name = f"{base_stem} ({base_label})" if multi else base_stem
+        candidate_name = f"{cand_stem} ({cand_label})" if multi else cand_stem
+        sections.append(
+            generate_diff_markdown(
+                baseline_name=baseline_name,
+                baseline_metrics=base_metrics,
+                candidate_name=candidate_name,
+                candidate_metrics=cand_metrics,
+            )
+        )
+    return sections
 
 
 def cmd_compare(args: argparse.Namespace) -> int:
@@ -54,26 +101,42 @@ def cmd_compare(args: argparse.Namespace) -> int:
         print("Error: Both --baseline and --candidate JSON files must exist.", file=sys.stderr)
         return 1
 
-    base_data = json.loads(base_file.read_text(encoding="utf-8"))
-    cand_data = json.loads(cand_file.read_text(encoding="utf-8"))
+    try:
+        base_runs = _read_metric_runs(base_file)
+        cand_runs = _read_metric_runs(cand_file)
+    except (OSError, ValueError) as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
 
-    # Extract metrics dict if full PipelineRunResult structure
-    b_metrics = base_data.get("metrics", base_data)
-    c_metrics = cand_data.get("metrics", cand_data)
+    sections = _diff_sections(base_file.stem, base_runs, cand_file.stem, cand_runs)
+    if not sections:
+        print("Error: No matching pipelines or runs found in baseline and candidate files.", file=sys.stderr)
+        return 1
 
-    diff_md = generate_diff_markdown(
-        baseline_name=base_file.stem,
-        baseline_metrics=b_metrics,
-        candidate_name=cand_file.stem,
-        candidate_metrics=c_metrics,
-    )
+    diff_md = "\n\n".join(sections)
     print(diff_md)
 
     if args.markdown_out:
-        Path(args.markdown_out).write_text(diff_md + "\n", encoding="utf-8")
+        _write_text(args.markdown_out, diff_md + "\n")
         print(f"\nMarkdown diff saved to: {args.markdown_out}")
 
     return 0
+
+
+def _report_gate(runs: dict[str, tuple[str, dict[str, Any]]], rules: list[tuple[str, str, float]]) -> list[str]:
+    gate = RegressionGate()
+    multi = not (len(runs) == 1 and "run" in runs)
+    print("CI Regression Gate Evaluation")
+    print("-" * 40)
+    failures: list[str] = []
+    for _key, (label, metrics) in runs.items():
+        check_res = gate.check_thresholds(metrics, rules)
+        if multi:
+            print(f"[{label}]")
+        for k, v in check_res.checked_metrics.items():
+            print(f"  {k}: {v:.4f}")
+        failures.extend(f"[{label}] {failure}" if multi else failure for failure in check_res.failures)
+    return failures
 
 
 def cmd_check_gate(args: argparse.Namespace) -> int:
@@ -83,22 +146,18 @@ def cmd_check_gate(args: argparse.Namespace) -> int:
         print(f"Error: Results file {run_file} does not exist.", file=sys.stderr)
         return 1
 
-    data = json.loads(run_file.read_text(encoding="utf-8"))
-    metrics = data.get("metrics", data)
+    try:
+        runs = _read_metric_runs(run_file)
+        rules = parse_thresholds(args.thresholds)
+    except (OSError, ValueError) as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
 
-    gate = RegressionGate()
-    rules = parse_thresholds(args.thresholds)
-    check_res = gate.check_thresholds(metrics, rules)
-
-    print("CI Regression Gate Evaluation")
-    print("-" * 40)
-    for k, v in check_res.checked_metrics.items():
-        print(f"  {k}: {v:.4f}")
-
-    if not check_res.passed:
+    failures = _report_gate(runs, rules)
+    if failures:
         print("\nGATE STATUS: FAILED")
-        for f in check_res.failures:
-            print(f"  ❌ {f}")
+        for failure in failures:
+            print(f"  ❌ {failure}")
         return 2
 
     print("\nGATE STATUS: PASSED 🟢")
@@ -112,7 +171,11 @@ def cmd_validate(args: argparse.Namespace) -> int:
         print(f"Error: Dataset {path} not found.", file=sys.stderr)
         return 1
 
-    samples = load_dataset(path)
+    try:
+        samples = load_dataset(path)
+    except (OSError, ValueError, TypeError, KeyError) as exc:
+        print(f"Error: Invalid dataset {path}: {exc}", file=sys.stderr)
+        return 1
     print(f"Dataset valid! Loaded {len(samples)} sample(s).")
     categories = set(s.category for s in samples)
     print(f"Categories ({len(categories)}): {', '.join(sorted(categories))}")
@@ -183,8 +246,12 @@ def _progress_callback(quiet: bool):
 
 def cmd_difc_eval(args: argparse.Namespace) -> int:
     """Run the DIFC benchmark config through the connector and save JSON/Markdown artifacts."""
-    config = _eval_config(args, difc_bench.load_config(args.config))
-    samples = _eval_samples(args, config)
+    try:
+        config = _eval_config(args, difc_bench.load_config(args.config))
+        samples = _eval_samples(args, config)
+    except (OSError, ValueError, TypeError) as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
     client = DifcClient(config.base_url, timeout=config.timeout_sec)
     result = difc_bench.run_benchmark(
         client,
@@ -205,6 +272,36 @@ def cmd_difc_eval(args: argparse.Namespace) -> int:
     return 0 if result["metrics"]["failed"] == 0 else 2
 
 
+def _positive_int(raw: str) -> int:
+    try:
+        value = int(raw)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"expected a positive integer, got '{raw}'") from None
+    if value <= 0:
+        raise argparse.ArgumentTypeError(f"expected a positive integer, got '{raw}'")
+    return value
+
+
+def _positive_float(raw: str) -> float:
+    try:
+        value = float(raw)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"expected a positive number, got '{raw}'") from None
+    if not math.isfinite(value) or value <= 0:
+        raise argparse.ArgumentTypeError(f"expected a positive number, got '{raw}'")
+    return value
+
+
+def _unit_interval(raw: str) -> float:
+    try:
+        value = float(raw)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"expected a number in 0..1, got '{raw}'") from None
+    if not math.isfinite(value) or value < 0 or value > 1:
+        raise argparse.ArgumentTypeError(f"expected a number in 0..1, got '{raw}'")
+    return value
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="rag-eval",
@@ -214,7 +311,7 @@ def main(argv: list[str] | None = None) -> int:
 
     # demo
     p_demo = sub.add_parser("demo", help="Run ablation study on synthetic mini-corpus")
-    p_demo.add_argument("--top-k", type=int, default=5, help="Top-K documents to retrieve")
+    p_demo.add_argument("--top-k", type=_positive_int, default=5, help="Top-K documents to retrieve")
     p_demo.add_argument("--output", "-o", help="Optional path to save JSON results")
 
     # compare
@@ -236,7 +333,7 @@ def main(argv: list[str] | None = None) -> int:
     p_smoke = sub.add_parser("difc-smoke", help="Check DIFC API health and ask one smoke question")
     p_smoke.add_argument("--url", default=DEFAULT_BASE_URL, help="DIFC API base URL")
     p_smoke.add_argument("--question", default="What is the limitation period for a DIFC Court claim?")
-    p_smoke.add_argument("--timeout", type=float, default=120.0)
+    p_smoke.add_argument("--timeout", type=_positive_float, default=120.0)
     p_smoke.add_argument("--output", "-o", help="Optional path to save the smoke JSON artifact")
 
     # difc-eval
@@ -244,9 +341,9 @@ def main(argv: list[str] | None = None) -> int:
     p_eval.add_argument("--config", "-c", required=True, help="DIFC benchmark config JSON")
     p_eval.add_argument("--questions", help="Override the questions JSON path")
     p_eval.add_argument("--url", help="Override the DIFC API base URL")
-    p_eval.add_argument("--timeout", type=float, help="Override per-question timeout in seconds")
-    p_eval.add_argument("--threshold", type=float, help="Override groundedness threshold (0..1)")
-    p_eval.add_argument("--sample", type=int, help="Evaluate a deterministic sample of N questions")
+    p_eval.add_argument("--timeout", type=_positive_float, help="Override per-question timeout in seconds")
+    p_eval.add_argument("--threshold", type=_unit_interval, help="Override groundedness threshold (0..1)")
+    p_eval.add_argument("--sample", type=_positive_int, help="Evaluate a deterministic sample of N questions")
     p_eval.add_argument("--seed", type=int, default=0, help="Sample seed")
     p_eval.add_argument("--session-prefix", default="difc-eval", help="Prefix for per-question session_id")
     p_eval.add_argument("--quiet", action="store_true", help="Suppress progress output on stderr")

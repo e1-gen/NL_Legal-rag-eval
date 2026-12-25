@@ -262,3 +262,27 @@ def test_default_transport_maps_os_error_and_non_mapping_health():
     with pytest.raises(difc.DifcProtocolError) as exc:
         client.health()
     assert exc.value.detail == "health_not_object"
+
+
+def test_check_health_reports_a_non_ok_status_as_an_error():
+    client = difc.DifcClient("http://x", transport=lambda *args: {"status": "degraded"})
+    health = difc.check_health(client)
+    assert health["ok"] is False
+    assert health["payload"]["status"] == "degraded"
+    assert "degraded" in health["error"]["detail"]
+
+
+def test_check_health_reports_an_error_when_only_health_fails():
+    class _Client(difc.DifcClient):
+        def __init__(self):
+            super().__init__("http://x")
+
+        def health(self):
+            return {"status": "degraded"}
+
+        def ask(self, question, session_id=None):
+            return difc.parse_answer(question, VALID_PAYLOAD, latency_ms=1.0)
+
+    result = difc.run_smoke(_Client(), "q?")
+    assert result["ok"] is False and result["health_ok"] is False
+    assert "degraded" in result["error"]["detail"]

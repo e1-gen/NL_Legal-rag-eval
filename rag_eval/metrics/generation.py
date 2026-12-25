@@ -63,12 +63,12 @@ def citation_precision_recall(cited_in_answer: list[str], ground_truth_citations
 
 
 def token_groundedness_ratio(answer: str, context: str) -> float:
-    """Fraction of significant answer tokens present in the source context."""
+    """Fraction of significant answer tokens present in the source context (0.0 for an empty answer)."""
     ans_tokens = [t for t in normalize_answer(answer).split() if len(t) > 2]
     ctx_tokens = set(normalize_answer(context).split())
 
     if not ans_tokens:
-        return 1.0
+        return 0.0
 
     supported = sum(1 for t in ans_tokens if t in ctx_tokens)
     return supported / len(ans_tokens)

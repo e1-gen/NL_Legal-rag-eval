@@ -38,6 +38,8 @@ class InMemoryRetriever:
 
     def search_bm25(self, query: str, top_k: int = 5, k1: float = 1.5, b: float = 0.75) -> list[tuple[str, float]]:
         """Okapi BM25 scoring."""
+        if top_k <= 0:
+            return []
         query_terms = _tokenize(query)
         scores: dict[str, float] = {}
 
@@ -61,11 +63,13 @@ class InMemoryRetriever:
 
     def search_dense(self, query: str, top_k: int = 5) -> list[tuple[str, float]]:
         """Simulated dense cosine similarity using TF-IDF vector embeddings."""
+        if top_k <= 0:
+            return []
         query_tokens = _tokenize(query)
         q_counter = Counter(query_tokens)
         q_norm = math.sqrt(sum(cnt * cnt for cnt in q_counter.values()))
         if q_norm == 0.0:
-            return [(d.doc_id, 0.0) for d in self.corpus[:top_k]]
+            return []
 
         scores: dict[str, float] = {}
         for doc_id, counts in self.doc_term_counts.items():
@@ -79,6 +83,8 @@ class InMemoryRetriever:
 
     def search_hybrid(self, query: str, top_k: int = 5, rrf_k: int = 60) -> list[tuple[str, float]]:
         """Reciprocal Rank Fusion of BM25 and Dense retrieval."""
+        if top_k <= 0:
+            return []
         bm25_hits = self.search_bm25(query, top_k=top_k * 2)
         dense_hits = self.search_dense(query, top_k=top_k * 2)
 
@@ -95,6 +101,8 @@ class InMemoryRetriever:
 
     def search_rerank(self, query: str, top_k: int = 5) -> list[tuple[str, float]]:
         """Hybrid search followed by lexical proximity re-ranking."""
+        if top_k <= 0:
+            return []
         candidates = self.search_hybrid(query, top_k=top_k * 2)
         q_tokens = set(_tokenize(query))
 

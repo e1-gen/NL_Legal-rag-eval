@@ -34,6 +34,10 @@ class TestGenerationMetrics(unittest.TestCase):
         context = "Raft elects a leader using randomized timers and majority quorums."
         self.assertAlmostEqual(token_groundedness_ratio(answer, context), 1.0)
 
+    def test_empty_answer_has_zero_groundedness(self):
+        self.assertEqual(token_groundedness_ratio("", "Raft elects a leader."), 0.0)
+        self.assertEqual(token_groundedness_ratio("a an the", "Raft elects a leader."), 0.0)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -56,6 +56,8 @@ def citation_hit_rate(retrieved_citations: list[str], expected_citations: list[s
     """Return 1.0 if any expected citation appears in top-k retrieved citations, else 0.0."""
     if not expected_citations:
         return 1.0
+    if k <= 0:
+        return 0.0
     top_k = set(retrieved_citations[:k])
     for exp in expected_citations:
         if exp in top_k:

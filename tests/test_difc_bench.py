@@ -338,3 +338,26 @@ def test_markdown_names_metrics_types_errors_and_the_blocker():
     assert "| boolean | 1 | 0 | 1 |" in text
     assert "| 502 | Ask pipeline failed | 1 |" in text
     assert "## Definitions" in text
+
+
+def test_config_allows_zero_threshold_but_rejects_nan_and_bad_base_url(tmp_path):
+    zero = write_json(
+        tmp_path / "zero.json",
+        {"name": "n", "questions_path": "q.json", "groundedness_threshold": 0},
+    )
+    assert difc_bench.load_config(zero).groundedness_threshold == 0.0
+
+    nan_cfg = tmp_path / "nan.json"
+    nan_cfg.write_text(
+        '{"name": "n", "questions_path": "q.json", "timeout_sec": NaN}',
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="finite"):
+        difc_bench.load_config(nan_cfg)
+
+    bad_url = write_json(
+        tmp_path / "url.json",
+        {"name": "n", "questions_path": "q.json", "base_url": 123},
+    )
+    with pytest.raises(ValueError, match="base_url"):
+        difc_bench.load_config(bad_url)

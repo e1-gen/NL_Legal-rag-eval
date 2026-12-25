@@ -45,6 +45,14 @@ class TestCLI(unittest.TestCase):
             # Failing threshold (returns exit 2)
             self.assertEqual(main(["check-gate", "-r", str(res_file), "-t", "recall@5>=0.95"]), 2)
 
+    def test_cli_demo_rejects_non_positive_top_k(self):
+        with self.assertRaises(SystemExit) as ctx:
+            main(["demo", "--top-k", "0"])
+        self.assertEqual(ctx.exception.code, 2)
+        with self.assertRaises(SystemExit) as ctx:
+            main(["demo", "--top-k", "-1"])
+        self.assertEqual(ctx.exception.code, 2)
+
 
 if __name__ == "__main__":
     unittest.main()

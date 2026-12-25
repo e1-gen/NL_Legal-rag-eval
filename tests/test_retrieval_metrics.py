@@ -41,6 +41,10 @@ class TestRetrievalMetrics(unittest.TestCase):
         self.assertEqual(citation_hit_rate(["d1", "d2"], ["d2"], k=2), 1.0)
         self.assertEqual(citation_hit_rate(["d1", "d3"], ["d2"], k=2), 0.0)
 
+    def test_citation_hit_rate_with_non_positive_k_is_zero(self):
+        self.assertEqual(citation_hit_rate(["d1", "d2"], ["d2"], k=0), 0.0)
+        self.assertEqual(citation_hit_rate(["d1", "d2"], ["d2"], k=-1), 0.0)
+
 
 if __name__ == "__main__":
     unittest.main()

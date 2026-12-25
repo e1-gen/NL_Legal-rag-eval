@@ -326,7 +326,18 @@ def check_health(client: DifcClient) -> dict[str, Any]:
         payload = client.health()
     except DifcAPIError as exc:
         return {"ok": False, "error": exc.to_dict()}
-    return {"ok": payload.get("status") == "ok", "payload": payload}
+    if payload.get("status") == "ok":
+        return {"ok": True, "payload": payload}
+    return {
+        "ok": False,
+        "payload": payload,
+        "error": {
+            "status": None,
+            "detail": f"health status={payload.get('status')!r}",
+            "message": "health check failed",
+            "latency_ms": None,
+        },
+    }
 
 
 def run_smoke(client: DifcClient, question: str) -> dict[str, Any]:

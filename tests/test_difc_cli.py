@@ -133,3 +133,32 @@ def test_difc_eval_cli_applies_overrides_and_exits_0_when_all_asks_succeed(tmp_p
         code = main(["difc-eval", "--config", str(cfg), "--questions", str(cfg.parent / "q.json"),
                      "--output", str(tmp_path / "q.json.out"), "--quiet", "--sample", "1"])
     assert code == 0
+
+
+def test_difc_eval_cli_validates_overrides_and_missing_config(tmp_path, capsys):
+    import pytest
+
+    cfg = _write_bench_files(tmp_path)
+    with pytest.raises(SystemExit) as exc:
+        main(["difc-eval", "--config", str(cfg), "--timeout", "0"])
+    assert exc.value.code == 2
+    with pytest.raises(SystemExit) as exc:
+        main(["difc-eval", "--config", str(cfg), "--threshold", "1.5"])
+    assert exc.value.code == 2
+    with pytest.raises(SystemExit) as exc:
+        main(["difc-eval", "--config", str(cfg), "--sample", "0"])
+    assert exc.value.code == 2
+
+    capsys.readouterr()
+    assert main(["difc-eval", "--config", str(tmp_path / "missing.json")]) == 1
+    assert "Error" in capsys.readouterr().err
+
+    missing_questions = tmp_path / "missing_q.json"
+    missing_questions.write_text(json.dumps({
+        "name": "difc_test",
+        "questions_path": "absent.json",
+        "expected_questions": 2,
+    }), encoding="utf-8")
+    capsys.readouterr()
+    assert main(["difc-eval", "--config", str(missing_questions)]) == 1
+    assert "Error" in capsys.readouterr().err

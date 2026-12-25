@@ -1,6 +1,7 @@
 __pycache__/
 *.py[cod]
-*.bak.*
+.pytest_cache/
+.bak.*
 .DS_Store
 .metrics/
 target/

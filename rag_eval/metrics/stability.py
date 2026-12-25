@@ -124,9 +124,12 @@ def planner_drift(plans: Sequence[PlanRun]) -> dict:
     by_tokens = _pairwise([p.tokens or p.queries for p in plans])
     by_act = _pairwise([p.acts for p in plans])
     by_article = _pairwise([p.articles for p in plans])
-    # Composition = the norms the plan reaches for. With no act/article given, the caller's own query/token set is it.
-    groups = ([[p.acts for p in plans], [p.articles for p in plans]] if any(p.acts or p.articles for p in plans)
-              else [[p.tokens or p.queries for p in plans]])
+    # Composition = the norms the plan reaches for. With no act/article given, the caller's own query/token set is it;
+    # with acts/articles, the query/token set is still checked so changed queries cannot hide behind stable acts.
+    effective_queries = [p.tokens or p.queries for p in plans]
+    groups = [effective_queries]
+    if any(p.acts or p.articles for p in plans):
+        groups.extend(([p.acts for p in plans], [p.articles for p in plans]))
     moved = [pair["min"] for group in groups for pair in [_pairwise(group)]
              if pair["min"] is not None and pair["min"] < 1.0]
     unstable = not size_stable or bool(moved)

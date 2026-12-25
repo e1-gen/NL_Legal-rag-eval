@@ -124,3 +124,18 @@ def test_an_act_that_changes_between_runs_is_drift_even_with_one_identical_query
     row = stability.planner_drift(plans)
     assert row["queries_jaccard"]["min"] == 1.0 and row["acts_jaccard"]["min"] == 0.0
     assert row["unstable"] is True
+
+
+def test_changed_queries_or_tokens_are_drift_even_when_acts_and_articles_repeat():
+    with_tokens = [
+        stability.PlanRun(queries=("a",), tokens=("257",), acts=("statute-15",), articles=("art-1",)),
+        stability.PlanRun(queries=("b",), tokens=("256",), acts=("statute-15",), articles=("art-1",)),
+    ]
+    row = stability.planner_drift(with_tokens)
+    assert row["tokens_jaccard"]["min"] == 0.0 and row["unstable"] is True
+
+    without_tokens = [
+        stability.PlanRun(queries=("article 257",), acts=("statute-15",)),
+        stability.PlanRun(queries=("article 256",), acts=("statute-15",)),
+    ]
+    assert stability.planner_drift(without_tokens)["unstable"] is True
